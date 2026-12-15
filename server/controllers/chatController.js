@@ -2,10 +2,12 @@
 const mongoose = require("mongoose");
 const Chat = require("../models/Chat");
 
+
 // =====================================
 // SEND CHAT MESSAGE USING GROK
 // =====================================
 const sendMessage = async (req, res) => {
+    
     try {
         console.log("REQUEST BODY:", req.body);
 
@@ -36,8 +38,60 @@ const sendMessage = async (req, res) => {
             });
         }
 
-        const currentConversationId =
-            conversationId || `conversation_${Date.now()}`;
+       
+           
+        
+const currentConversationId =
+    conversationId || `conversation_${Date.now()}`;
+
+let classification;
+
+try {
+    classification = await classifyMessage(message, apiKey);
+
+} catch (error) {
+    console.error("NLP Classification Failed:", error.message);
+
+    classification = {
+        domain: "academic",
+        topic: "General student query",
+        intent: "other",
+    };
+}
+
+console.log("NLP Classification:", classification);
+
+
+
+
+// Redirect unrelated questions
+if(classification.domain === "unrelated") {
+    const reply =
+        "I'm your AI Student Assistant. I can help with academic subjects, " +
+        "programming, technology, career guidance and placement preparation. " +
+        "Please ask me something related to these topics!";
+
+    const chat = new Chat({
+        userId,
+        conversationId: currentConversationId,
+        userMessage: message,
+        aiResponse: reply,
+    });
+
+    await chat.save();
+
+    return res.status(201).json({
+        message: "Chat processed successfully",
+        conversationId: currentConversationId,
+        reply,
+        chat: {
+            id: chat._id,
+            userMessage: chat.userMessage,
+            aiResponse: chat.aiResponse,
+            createdAt: chat.createdAt,
+        },
+    });
+}
 
         // Generate response using Grok
         const response = await fetch(
@@ -55,11 +109,15 @@ const sendMessage = async (req, res) => {
                             role: "system",
                             content:
                                 "You are an intelligent AI Student Assistant. " +
-                                "Help students with programming, mathematics, science, technology, " +
-                                "college subjects, general knowledge, study planning and problem solving. " +
-                                "Explain answers clearly and step by step when appropriate. " +
+                                "Help students with academic subjects, programming, mathematics, " +
+                                "science, technology, career guidance and placement preparation. " +
+                                "Explain concepts clearly and step by step when appropriate. " +
                                 "Use simple language for beginners. " +
-                                "Be friendly, accurate and concise.",
+                                "Be friendly, accurate and concise. " +
+                                "Do not reject advanced technical topics. " +
+                                `The NLP system identified the domain as ${classification.domain}, ` +
+                                `the topic as ${classification.topic}, ` +
+                                `and the intent as ${classification.intent}.`,
                         },
                         {
                             role: "user",

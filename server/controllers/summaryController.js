@@ -1,7 +1,12 @@
 
 const Groq = require("groq-sdk");
+const { toFile } = require("groq-sdk");
 const mammoth = require("mammoth");
 const pdfParse = require("pdf-parse");
+
+// ============================================
+// 1. INITIALIZE GROQ
+// ============================================
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY,
@@ -14,9 +19,11 @@ const VISION_MODEL =
   process.env.GROQ_VISION_MODEL ||
   "meta-llama/llama-4-scout-17b-16e-instruct";
 
-// ------------------------------------
-// 1. CREATE AI PROMPT
-// ------------------------------------
+const AUDIO_MODEL = "whisper-large-v3-turbo";
+
+// ============================================
+// 2. CREATE SUMMARY PROMPT
+// ============================================
 
 const createPrompt = (content, length = "medium") => {
   const instructions = {
@@ -56,9 +63,9 @@ ${content}
 `;
 };
 
-// ------------------------------------
-// 2. GENERATE TEXT SUMMARY
-// ------------------------------------
+// ============================================
+// 3. GENERATE TEXT SUMMARY
+// ============================================
 
 const generateTextSummary = async (content, length) => {
   const response = await groq.chat.completions.create({
@@ -82,9 +89,9 @@ const generateTextSummary = async (content, length) => {
   return response.choices[0].message.content;
 };
 
-// ------------------------------------
-// 3. HANDLE LONG DOCUMENTS
-// ------------------------------------
+// ============================================
+// 4. HANDLE LONG DOCUMENTS
+// ============================================
 
 const summarizeLongText = async (content, length) => {
   const chunkSize = 10000;
@@ -118,9 +125,9 @@ const summarizeLongText = async (content, length) => {
   );
 };
 
-// ------------------------------------
-// 4. EXTRACT PDF TEXT
-// ------------------------------------
+// ============================================
+// 5. EXTRACT PDF TEXT
+// ============================================
 
 const extractPDFText = async (buffer) => {
   const data = await pdfParse(buffer);
@@ -128,9 +135,9 @@ const extractPDFText = async (buffer) => {
   return data.text;
 };
 
-// ------------------------------------
-// 5. EXTRACT DOCX TEXT
-// ------------------------------------
+// ============================================
+// 6. EXTRACT DOCX TEXT
+// ============================================
 
 const extractDOCXText = async (buffer) => {
   const result = await mammoth.extractRawText({
@@ -140,9 +147,9 @@ const extractDOCXText = async (buffer) => {
   return result.value;
 };
 
-// ------------------------------------
-// 6. SUMMARIZE IMAGE
-// ------------------------------------
+// ============================================
+// 7. SUMMARIZE IMAGE
+// ============================================
 
 const summarizeImage = async (file, length) => {
   const base64Image = file.buffer.toString("base64");
@@ -188,7 +195,6 @@ Important:
           },
           {
             type: "image_url",
-
             image_url: {
               url: imageUrl,
             },
@@ -203,12 +209,47 @@ Important:
   return response.choices[0].message.content;
 };
 
-// ------------------------------------
-// 7. MAIN SUMMARY CONTROLLER
-// ------------------------------------
+// ============================================
+// 8. TRANSCRIBE AUDIO INTO TEXT
+// ============================================
+
+const transcribeAudio = async (file) => {
+  // Maximum audio size: 25 MB
+  const MAX_AUDIO_SIZE = 25 * 1024 * 1024;
+
+  if (file.size > MAX_AUDIO_SIZE) {
+    throw new Error(
+      "Audio file exceeds 25 MB. Please upload a smaller audio file."
+    );
+  }
+
+  // Convert uploaded audio buffer into a file
+  const audioFile = await toFile(
+    file.buffer,
+    file.originalname,
+    {
+      type: file.mimetype,
+    }
+  );
+
+  // Convert speech into text using Groq Whisper
+  const transcription = await groq.audio.transcriptions.create({
+    file: audioFile,
+    model: AUDIO_MODEL,
+    response_format: "json",
+    temperature: 0,
+  });
+
+  return transcription.text;
+};
+
+// ============================================
+// 9. MAIN SUMMARY CONTROLLER
+// ============================================
 
 const generateSummary = async (req, res) => {
   try {
+    // Check API key
     if (!process.env.GROQ_API_KEY) {
       return res.status(500).json({
         success: false,
@@ -221,26 +262,44 @@ const generateSummary = async (req, res) => {
       summaryLength = "medium",
     } = req.body || {};
 
+    // Validate summary length
+    const allowedLengths = ["short", "medium", "detailed"];
+
+    const selectedLength = allowedLengths.includes(summaryLength)
+      ? summaryLength
+      : "medium";
+
     let summary = "";
+    let transcript = null;
     let sourceName = "Pasted text";
     let contentType = "text";
 
-    // FILE UPLOAD
+    // ========================================
+    // FILE UPLOAD PROCESSING
+    // ========================================
+
     if (req.file) {
       const file = req.file;
 
-      sourceName = file.originalname;
-      contentType = file.mimetype;
+      const mimeType = file.mimetype
+        .split(";")[0]
+        .toLowerCase();
 
-      // IMAGE
-      if (file.mimetype.startsWith("image/")) {
+      sourceName = file.originalname;
+      contentType = mimeType;
+
+      // --------------------------------------
+      // IMAGE PROCESSING
+      // --------------------------------------
+
+      if (mimeType.startsWith("image/")) {
         const allowedImages = [
           "image/jpeg",
           "image/png",
           "image/webp",
         ];
 
-        if (!allowedImages.includes(file.mimetype)) {
+        if (!allowedImages.includes(mimeType)) {
           return res.status(400).json({
             success: false,
             message: "Unsupported image format.",
@@ -249,20 +308,23 @@ const generateSummary = async (req, res) => {
 
         summary = await summarizeImage(
           file,
-          summaryLength
+          selectedLength
         );
       }
 
-      // PDF
+      // --------------------------------------
+      // PDF PROCESSING
+      // --------------------------------------
+
       else if (
-        file.mimetype === "application/pdf" ||
+        mimeType === "application/pdf" ||
         file.originalname.toLowerCase().endsWith(".pdf")
       ) {
         const extractedText = await extractPDFText(
           file.buffer
         );
 
-        if (!extractedText.trim()) {
+        if (!extractedText || !extractedText.trim()) {
           return res.status(400).json({
             success: false,
             message:
@@ -272,19 +334,24 @@ const generateSummary = async (req, res) => {
 
         summary = await summarizeLongText(
           extractedText,
-          summaryLength
+          selectedLength
         );
       }
 
-      // DOCX
+      // --------------------------------------
+      // DOCX PROCESSING
+      // --------------------------------------
+
       else if (
+        mimeType ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
         file.originalname.toLowerCase().endsWith(".docx")
       ) {
         const extractedText = await extractDOCXText(
           file.buffer
         );
 
-        if (!extractedText.trim()) {
+        if (!extractedText || !extractedText.trim()) {
           return res.status(400).json({
             success: false,
             message: "No readable text found in this DOCX file.",
@@ -293,13 +360,16 @@ const generateSummary = async (req, res) => {
 
         summary = await summarizeLongText(
           extractedText,
-          summaryLength
+          selectedLength
         );
       }
 
-      // TXT
+      // --------------------------------------
+      // TXT PROCESSING
+      // --------------------------------------
+
       else if (
-        file.mimetype === "text/plain" ||
+        mimeType === "text/plain" ||
         file.originalname.toLowerCase().endsWith(".txt")
       ) {
         const extractedText = file.buffer.toString("utf-8");
@@ -313,29 +383,63 @@ const generateSummary = async (req, res) => {
 
         summary = await summarizeLongText(
           extractedText,
-          summaryLength
+          selectedLength
         );
       }
 
+      // --------------------------------------
+      // AUDIO PROCESSING
+      // --------------------------------------
+
+      else if (
+        mimeType.startsWith("audio/") ||
+        /\.(mp3|wav|m4a|mp4|webm)$/i.test(file.originalname)
+      ) {
+        // Convert speech into text
+        transcript = await transcribeAudio(file);
+
+        if (!transcript || !transcript.trim()) {
+          return res.status(400).json({
+            success: false,
+            message: "No speech detected in the uploaded audio.",
+          });
+        }
+
+        // Generate summary from transcript
+        summary = await summarizeLongText(
+          transcript,
+          selectedLength
+        );
+      }
+
+      // --------------------------------------
       // UNSUPPORTED FILE
+      // --------------------------------------
+
       else {
         return res.status(400).json({
           success: false,
           message:
-            "Unsupported file. Upload an image, PDF, DOCX or TXT file.",
+            "Unsupported file. Upload PDF, DOCX, TXT, JPG, PNG, WebP or audio.",
         });
       }
     }
 
-    // PASTED TEXT
+    // ========================================
+    // PASTED TEXT PROCESSING
+    // ========================================
+
     else if (text && text.trim()) {
       summary = await summarizeLongText(
         text.trim(),
-        summaryLength
+        selectedLength
       );
     }
 
+    // ========================================
     // NO INPUT
+    // ========================================
+
     else {
       return res.status(400).json({
         success: false,
@@ -343,11 +447,15 @@ const generateSummary = async (req, res) => {
       });
     }
 
+    // ========================================
     // SUCCESS RESPONSE
+    // ========================================
+
     return res.status(200).json({
       success: true,
       message: "Summary generated successfully.",
       summary,
+      transcript,
       sourceName,
       contentType,
     });
@@ -366,9 +474,9 @@ const generateSummary = async (req, res) => {
   }
 };
 
-// ------------------------------------
-// 8. EXPORT CONTROLLER
-// ------------------------------------
+// ============================================
+// 10. EXPORT CONTROLLER
+// ============================================
 
 module.exports = {
   generateSummary,
