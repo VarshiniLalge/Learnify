@@ -483,11 +483,67 @@ const generateSummary = async (req, res) => {
     });
   }
 };
+// Process voice recording
+const processVoice = async (req, res) => {
+    try {
+        // Check whether audio was uploaded
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: "Please upload an audio file."
+            });
+        }
 
+        // Convert audio into text using Whisper
+        const transcript = await transcribeAudio(req.file);
+
+        // Check whether transcription is empty
+        if (!transcript || !transcript.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "No speech detected."
+            });
+        }
+
+        // If the request is for chat, return transcript
+        if (req.body.mode === "chat") {
+            return res.status(200).json({
+                success: true,
+                message: "Audio transcribed successfully.",
+                transcript
+            });
+        }
+
+        // If the request is for summary, generate summary
+        const summaryLength = req.body.summaryLength || "medium";
+
+        const summary = await summarizeLongText(
+            transcript,
+            summaryLength
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Audio summarized successfully.",
+            transcript,
+            summary
+        });
+
+    } catch (error) {
+        console.error("VOICE PROCESSING ERROR:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to process audio.",
+            error: error.message
+        });
+    }
+};
 // ============================================
 // 10. EXPORT CONTROLLER
 // ============================================
 
 module.exports = {
   generateSummary,
+  processVoice
 };
