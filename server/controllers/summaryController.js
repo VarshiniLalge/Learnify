@@ -2,7 +2,7 @@
 const Groq = require("groq-sdk");
 const { toFile } = require("groq-sdk");
 const mammoth = require("mammoth");
-const pdfParse = require("pdf-parse");
+const { PDFParse } = require("pdf-parse");
 
 // ============================================
 // 1. INITIALIZE GROQ
@@ -130,9 +130,16 @@ const summarizeLongText = async (content, length) => {
 // ============================================
 
 const extractPDFText = async (buffer) => {
-  const data = await pdfParse(buffer);
+    const parser = new PDFParse({
+        data: buffer
+    });
 
-  return data.text;
+    try {
+        const result = await parser.getText();
+        return result.text;
+    } finally {
+        await parser.destroy();
+    }
 };
 
 // ============================================
@@ -235,12 +242,15 @@ const transcribeAudio = async (file) => {
   // Convert speech into text using Groq Whisper
   const transcription = await groq.audio.transcriptions.create({
     file: audioFile,
-    model: AUDIO_MODEL,
+    model: "whisper-large-v3",
+    language: "kn",
+    prompt: "ಈ ಆಡಿಯೋ ಕನ್ನಡ ಭಾಷೆಯಲ್ಲಿ ಮಾತನಾಡಲಾಗಿದೆ. ಮಾತುಗಳನ್ನು ಕನ್ನಡ ಲಿಪಿಯಲ್ಲಿ ನಿಖರವಾಗಿ ಬರೆಯಿರಿ. ಇಂಗ್ಲಿಷ್‌ಗೆ ಅನುವಾದಿಸಬೇಡಿ.",
     response_format: "json",
     temperature: 0,
-  });
+});
 
-  return transcription.text;
+return transcription.text;
+
 };
 
 // ============================================
