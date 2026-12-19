@@ -23,46 +23,15 @@ const summaryRoutes = require("./routes/summaryRoutes");
 
 const allowedOrigins = [
     "http://localhost:3000",
-    "https://learnify-frontend.vercel.app",
     "https://learnify-client-two.vercel.app"
 ];
 
-const corsOptions = {
-    origin: function (origin, callback) {
-
-        // Allow requests without an origin
-        if (!origin) {
-            return callback(null, true);
-        }
-
-        // Allow registered frontend domains
-        if (allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        }
-
-        console.log("Blocked CORS origin:", origin);
-
-        return callback(new Error("Not allowed by CORS: " + origin));
-    },
-
+app.use(cors({
+    origin: allowedOrigins,
     credentials: true,
-
-    methods: [
-        "GET",
-        "POST",
-        "PUT",
-        "DELETE",
-        "PATCH",
-        "OPTIONS"
-    ],
-
-    allowedHeaders: [
-        "Content-Type",
-        "Authorization"
-    ]
-};
-
-app.use(cors(corsOptions));
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"]
+}));
 
 
 
