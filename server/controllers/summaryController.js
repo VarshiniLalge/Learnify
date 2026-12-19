@@ -1,6 +1,6 @@
 
 const Groq = require("groq-sdk");
-const { toFile } = require("groq-sdk");
+const transcribeAudio = require("../utils/transcribeAudio");
 const mammoth = require("mammoth");
 const { PDFParse } = require("pdf-parse");
 
@@ -216,42 +216,10 @@ Important:
   return response.choices[0].message.content;
 };
 
-// ============================================
-// 8. TRANSCRIBE AUDIO INTO TEXT
-// ============================================
 
-const transcribeAudio = async (file) => {
-  // Maximum audio size: 25 MB
-  const MAX_AUDIO_SIZE = 25 * 1024 * 1024;
 
-  if (file.size > MAX_AUDIO_SIZE) {
-    throw new Error(
-      "Audio file exceeds 25 MB. Please upload a smaller audio file."
-    );
-  }
 
-  // Convert uploaded audio buffer into a file
-  const audioFile = await toFile(
-    file.buffer,
-    file.originalname,
-    {
-      type: file.mimetype,
-    }
-  );
 
-  // Convert speech into text using Groq Whisper
-  const transcription = await groq.audio.transcriptions.create({
-    file: audioFile,
-    model: "whisper-large-v3",
-    language: "kn",
-    prompt: "ಈ ಆಡಿಯೋ ಕನ್ನಡ ಭಾಷೆಯಲ್ಲಿ ಮಾತನಾಡಲಾಗಿದೆ. ಮಾತುಗಳನ್ನು ಕನ್ನಡ ಲಿಪಿಯಲ್ಲಿ ನಿಖರವಾಗಿ ಬರೆಯಿರಿ. ಇಂಗ್ಲಿಷ್‌ಗೆ ಅನುವಾದಿಸಬೇಡಿ.",
-    response_format: "json",
-    temperature: 0,
-});
-
-return transcription.text;
-
-};
 
 // ============================================
 // 9. MAIN SUMMARY CONTROLLER

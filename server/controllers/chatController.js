@@ -1,6 +1,7 @@
 
 const mongoose = require("mongoose");
 const Chat = require("../models/Chat");
+const transcribeAudio = require("../utils/transcribeAudio");
 
 
 // =====================================
@@ -295,6 +296,35 @@ const getUserConversations = async (req, res) => {
         });
     }
 };
+// =====================================
+// PROCESS VOICE INPUT FOR CHAT
+// =====================================
+const processChatVoice = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: "No audio file received",
+            });
+        }
+
+        const transcript = await transcribeAudio(req.file);
+
+        return res.status(200).json({
+            success: true,
+            transcript,
+        });
+
+    } catch (error) {
+        console.error("CHAT VOICE ERROR:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Chat voice transcription failed",
+            error: error.message,
+        });
+    }
+};
 
 
 // =====================================
@@ -305,4 +335,5 @@ module.exports = {
     getChatHistory,
     deleteChatHistory,
     getUserConversations,
+    processVoice,
 };
