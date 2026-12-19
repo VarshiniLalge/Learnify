@@ -16,5 +16,9 @@ router.post(
     upload.single("file"),
     generateSummary
 );
-
+router.post(
+    "/voice",
+    upload.single("audio"),
+    processVoice
+);
 module.exports = router;
