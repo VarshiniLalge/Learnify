@@ -63,3 +63,30 @@ export const deleteChatHistory=async(conversationId)=>{
     return response.data;
 };
 
+
+export const transcribeChatAudio = async (audioBlob) => {
+    const token = localStorage.getItem("token");
+
+    const formData = new FormData();
+
+    const audioFile = new File(
+        [audioBlob],
+        "recording.webm",
+        { type: audioBlob.type || "audio/webm" }
+    );
+
+    formData.append("audio", audioFile);
+    formData.append("mode", "chat");
+
+    const response = await axios.post(
+        "https://learnify-backend-x592.onrender.com/api/summary/voice",
+        formData,
+        {
+            headers: {
+                Authorization: `Bearer ${token}`,
+            },
+        }
+    );
+
+    return response.data;
+};

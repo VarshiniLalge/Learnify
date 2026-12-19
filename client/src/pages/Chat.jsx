@@ -3,7 +3,8 @@ import {
     sendChatMessage,
     getUserConversations,
     getChatHistory,
-    deleteChatHistory
+    deleteChatHistory,
+    transcribeChatAudio
 } from "../services/chatService";
 import "../styles/Chat.css";
 
@@ -12,9 +13,15 @@ function Chat(){
     const[message,setMessage] = useState("");
     const[messages,setMessages] = useState([]);
     const[loading,setLoading] = useState(false);
+    const [isRecording, setIsRecording] = useState(false);
+    const [voiceLoading, setVoiceLoading] = useState(false);
+
+    const mediaRecorderRef = useRef(null);
+    const audioChunksRef = useRef([]);
 
     const [conversationId,setConversationId] = useState(
     `conversation_${Date.now()}`
+    
 );
 
 const storedUser= localStorage.getItem("userId");
@@ -103,6 +110,130 @@ setConversations(
         setLoading(false);
     }
     
+};
+
+const startVoiceRecording = async () => {
+    try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+            alert("Microphone recording is not supported in this browser.");
+            return;
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+            audio: true
+        });
+
+        audioChunksRef.current = [];
+
+        const options = MediaRecorder.isTypeSupported("audio/webm")
+            ? { mimeType: "audio/webm" }
+            : {};
+
+        const recorder = new MediaRecorder(stream, options);
+
+        mediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (event) => {
+            if (event.data.size > 0) {
+                audioChunksRef.current.push(event.data);
+            }
+        };
+
+        recorder.onstop = async () => {
+            const audioBlob = new Blob(audioChunksRef.current, {
+                type: recorder.mimeType || "audio/webm"
+            });
+
+            stream.getTracks().forEach(track => track.stop());
+
+            if (audioBlob.size === 0) {
+                alert("No audio was recorded. Please try again.");
+                return;
+            }
+
+            try {
+                setVoiceLoading(true);
+                setLoading(true);
+
+                // Send audio to backend for transcription
+                const voiceData = await transcribeChatAudio(audioBlob);
+
+                const transcript = voiceData.transcript?.trim();
+
+                if (!transcript) {
+                    throw new Error("No speech detected. Please try again.");
+                }
+
+                console.log("VOICE TRANSCRIPT:", transcript);
+
+                // Display the recognized speech as a user message
+                setMessages(prev => [
+                    ...prev,
+                    {
+                        sender: "user",
+                        text: transcript
+                    }
+                ]);
+
+                // Send transcript to existing Chat API
+                const chatData = await sendChatMessage(
+                    userId,
+                    transcript,
+                    conversationId
+                );
+
+                setMessages(prev => [
+                    ...prev,
+                    {
+                        sender: "ai",
+                        text: chatData.reply
+                    }
+                ]);
+
+                // Refresh recent conversations
+                const conversationData = await getUserConversations(userId);
+
+                setConversations(
+                    conversationData.conversations || []
+                );
+
+            } catch (error) {
+                console.error("Voice chat error:", error);
+                console.error("Backend response:", error.response?.data);
+
+                setMessages(prev => [
+                    ...prev,
+                    {
+                        sender: "ai",
+                        text: error.response?.data?.message ||
+                            error.message ||
+                            "Sorry, voice processing failed. Please try again."
+                    }
+                ]);
+            } finally {
+                setVoiceLoading(false);
+                setLoading(false);
+            }
+        };
+
+        recorder.start();
+        setIsRecording(true);
+
+    } catch (error) {
+        console.error("Microphone error:", error);
+        alert("Please allow microphone access to record your voice.");
+    }
+};
+
+
+const stopVoiceRecording = () => {
+    if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state === "recording"
+    ) {
+        mediaRecorderRef.current.stop();
+        setIsRecording(false);
+    }
 };
 const handleConversationClick = async (selectedConversationId) => {
     try {
@@ -320,28 +451,38 @@ return (
             </main>
 
 
-            <div className="chat-input-area">
+        <div className="chat-input-area">
 
-                <textarea
-                    value={message}
-                    onChange={(e) =>
-                        setMessage(e.target.value)
-                    }
-                    onKeyDown={handleKeyDown}
-                    placeholder="Ask your question..."
-                    rows="1"
-                />
+    <textarea
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder="Ask your question..."
+        rows="1"
+        disabled={loading}
+    />
 
-                <button
-                    onClick={handleSendMessage}
-                    disabled={
-                        loading || !message.trim()
-                    }
-                >
-                    Send
-                </button>
+    <button
+        className={`voice-btn ${isRecording ? "recording" : ""}`}
+        onClick={
+            isRecording
+                ? stopVoiceRecording
+                : startVoiceRecording
+        }
+        disabled={loading && !isRecording}
+        title={isRecording ? "Stop recording" : "Start voice recording"}
+    >
+        {isRecording ? "⏹ Stop" : "🎤"}
+    </button>
 
-            </div>
+    <button
+        onClick={handleSendMessage}
+        disabled={loading || !message.trim()}
+    >
+        Send
+    </button>
+
+</div>
 
         </section>
 
